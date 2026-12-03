@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.tmp
+.venv/
+# Google credentials and data live outside the repo (~/.config/timecard, ~/.local/share/timecard),
+# but never commit them if copied here by mistake:
+client_secret*.json
+token.json
+*.db

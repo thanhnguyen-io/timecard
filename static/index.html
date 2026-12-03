@@ -1,0 +1,1110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timecard</title>
+<link rel="icon" href="/icons/timecard.svg" type="image/svg+xml">
+<style>
+/* Layout: a punch-clock strip on top, then the week's log (left) beside totals, targets and Google sync (right). */
+:root {
+  color-scheme: light;
+  --paper: #f3f4f7; --card: #ffffff; --ink: #161a23; --muted: #5d6476; --line: #dde0e8;
+  --accent: #2f4bd6; --accent-ink: #ffffff; --live: #11845b; --live-soft: #e2f4ec;
+  --warn: #b35c00; --danger: #c0392b; --field: #f7f8fb;
+  --f-display: "Familjen Grotesk", "Cantarell", "Ubuntu", "Inter", system-ui, sans-serif;
+  --f-body: "Inter", "Ubuntu", "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", "Ubuntu Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #11141b; --card: #191d27; --ink: #e8eaf1; --muted: #9aa1b3; --line: #2a3040;
+    --accent: #7b91ff; --accent-ink: #0e1220; --live: #3fcf95; --live-soft: #15322a;
+    --warn: #f0a24a; --danger: #ff7a6b; --field: #141822;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5; padding: 24px 16px 48px; }
+.wrap { max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: 26px; font-weight: 700; }
+h2 { font-size: 17px; font-weight: 600; }
+h3 { font-size: 14px; font-weight: 600; }
+p { margin: 0; }
+a { color: var(--accent); }
+.label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.hint { font-size: 12px; color: var(--muted); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sync-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sync-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.sync-pill[data-s="ok"] i { background: var(--live); }
+.sync-pill[data-s="busy"] i { background: var(--accent); }
+.sync-pill[data-s="err"] i { background: var(--danger); }
+.sync-pill[data-s="err"] { color: var(--danger); }
+
+.punch { background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: grid; grid-template-columns: 1fr auto auto auto auto; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; }
+.punch:focus-within { border-color: var(--accent); }
+.punch.running, .punch.running:focus-within { border-color: var(--live); box-shadow: 0 0 0 3px var(--live-soft); }
+.punch input[type=text] { border: 0; background: transparent; font-size: 16px; padding: 10px 0; min-width: 0; width: 100%; }
+.punch input[type=text]:focus { outline: none; }
+select.proj, .field input, .field select, .field textarea, .pedit input, .inline input, .inline select {
+  border: 1px solid var(--line); background: var(--field); border-radius: 8px; padding: 8px 10px; min-width: 0;
+}
+select.proj { max-width: 190px; }
+.clock { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 500; min-width: 7ch; text-align: right; color: var(--muted); }
+.punch.running .clock { color: var(--live); }
+.go { border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 600; background: var(--accent); color: var(--accent-ink); min-width: 92px; }
+.punch.running .go { background: var(--live); color: var(--card); }
+
+.grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.side { display: flex; flex-direction: column; gap: 20px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 11px; font-size: 13px; text-decoration: none; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn.ghost:hover { color: var(--ink); border-color: var(--line); }
+.btn.danger { color: var(--danger); }
+
+.day { display: flex; flex-direction: column; }
+.dayhead { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
+.dayhead .mono { font-size: 13px; font-weight: 600; }
+.entry { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px dashed var(--line); }
+.entry:last-child { border-bottom: 0; }
+.entry .bar { align-self: stretch; border-radius: 2px; }
+.entry .desc { overflow-wrap: anywhere; }
+.entry .desc.none { color: var(--muted); font-style: italic; }
+.entry .meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.entry .dur { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+.entry .acts { display: flex; gap: 2px; opacity: .55; }
+.entry:hover .acts, .entry:focus-within .acts { opacity: 1; }
+.icon { border: 0; background: transparent; border-radius: 6px; padding: 4px 7px; color: var(--muted); font-size: 12px; }
+.icon:hover { background: var(--field); color: var(--ink); }
+.icon.del:hover { color: var(--danger); }
+.chip { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+
+.empty { border: 1px dashed var(--line); border-radius: 10px; padding: 22px; text-align: center; color: var(--muted); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.empty strong { color: var(--ink); font-family: var(--f-display); font-size: 16px; }
+
+details.add > summary { cursor: pointer; color: var(--accent); font-weight: 600; list-style: none; }
+details.add > summary::-webkit-details-marker { display: none; }
+.form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.form .full { grid-column: 1 / -1; }
+.form .half { grid-column: span 2; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field input, .field select, .field textarea { width: 100%; }
+.form .row { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+.err { color: var(--danger); font-size: 13px; }
+.form .err { margin-right: auto; }
+
+.total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.total .big { font-family: var(--f-mono); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.total .of { color: var(--muted); font-size: 13px; }
+.chart { display: grid; grid-template-columns: 26px 1fr; gap: 6px; }
+.yaxis { position: relative; height: 140px; font-size: 10px; color: var(--muted); font-family: var(--f-mono); }
+.yaxis span { position: absolute; right: 0; transform: translateY(50%); }
+.plot { position: relative; height: 140px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; border-bottom: 1px solid var(--line); }
+.gridline { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); pointer-events: none; }
+.col { position: relative; height: 100%; display: flex; flex-direction: column-reverse; }
+.col .seg { width: 100%; transition: height .25s ease; }
+.col .seg:last-child { border-radius: 4px 4px 0 0; }
+.col.today::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); transform: translateX(-50%); }
+.xaxis { grid-column: 2; display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; font-size: 11px; color: var(--muted); text-align: center; padding-top: 6px; }
+.xaxis b { display: block; color: var(--ink); font-weight: 500; font-family: var(--f-mono); font-size: 10px; }
+.projlist { display: flex; flex-direction: column; gap: 14px; }
+.projrow { display: flex; flex-direction: column; gap: 5px; }
+.projrow .line1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.projrow .name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.dot { width: 9px; height: 9px; border-radius: 3px; flex: none; display: inline-block; }
+.meter { height: 6px; background: var(--field); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+.meter > div { height: 100%; border-radius: 99px; }
+.over { color: var(--warn); font-weight: 600; }
+
+.pedits { display: flex; flex-direction: column; gap: 8px; }
+.pedit { display: grid; grid-template-columns: auto minmax(0, 1fr) 76px auto; gap: 8px; align-items: center; }
+.pedit input { width: 100%; padding: 6px 8px; }
+.swatch { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); padding: 0; }
+
+/* Google panel */
+.gsec { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.gsec:first-of-type { border-top: 0; padding-top: 0; }
+.switch { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.switch input { margin-top: 3px; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inline > input, .inline > select { flex: 1 1 160px; }
+.steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
+.steps code, .hint code { font-family: var(--f-mono); font-size: 12px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink); overflow-wrap: anywhere; }
+textarea { resize: vertical; min-height: 90px; font-family: var(--f-mono); font-size: 12px; }
+.status-line { font-size: 12px; color: var(--muted); }
+.status-line.err { color: var(--danger); }
+
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0; width: min(620px, calc(100% - 32px)); max-height: calc(100% - 64px); }
+dialog::backdrop { background: rgba(10, 12, 20, .45); }
+.dlg { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+.evlist { display: flex; flex-direction: column; max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.ev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ev:last-child { border-bottom: 0; }
+.ev.done { color: var(--muted); }
+.ev .when { font-size: 12px; color: var(--muted); }
+
+/* Calendar view takes the full width; side panels flow underneath */
+.grid.wide { grid-template-columns: minmax(0, 1fr); }
+.grid.wide .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+
+/* View toggle + week calendar */
+.seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg-toggle button { border: 0; background: var(--card); padding: 6px 12px; font-size: 13px; color: var(--muted); }
+.seg-toggle button + button { border-left: 1px solid var(--line); }
+.seg-toggle button[aria-pressed="true"] { background: var(--field); color: var(--ink); font-weight: 600; }
+.calbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.calbar .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; flex-wrap: wrap; }
+.calbar .legend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.calbar select { border: 1px solid var(--line); background: var(--field); border-radius: 8px; padding: 5px 8px; max-width: 220px; }
+.calwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+.cal { display: grid; grid-template-columns: 44px repeat(7, minmax(92px, 1fr)); min-width: 700px; }
+.cal .dh { position: sticky; top: 0; background: var(--card); border-bottom: 1px solid var(--line); border-left: 1px solid var(--line); padding: 6px 6px 5px; font-size: 12px; display: flex; justify-content: space-between; gap: 4px; z-index: 2; }
+.cal .dh.today { color: var(--accent); font-weight: 600; }
+.cal .dh .mono { color: var(--muted); font-size: 11px; }
+.cal .corner { border-bottom: 1px solid var(--line); background: var(--card); }
+.cal .hours { position: relative; }
+.cal .hours span { position: absolute; right: 6px; font-size: 10px; color: var(--muted); font-family: var(--f-mono); transform: translateY(-50%); }
+.cal .dc { position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hpx) - 1px), var(--line) calc(var(--hpx) - 1px), var(--line) var(--hpx)); }
+.cal .dc.today { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
+.blk { display: flex; flex-direction: column; justify-content: flex-start; position: absolute; border-radius: 5px; padding: 2px 5px; font-size: 11px; line-height: 1.3; overflow: hidden; cursor: pointer; border: 0; text-align: left; font-family: inherit; }
+.blk .t { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blk .s { display: block; opacity: .85; font-family: var(--f-mono); font-size: 10px; white-space: nowrap; }
+.blk.cev { background: var(--field); color: var(--ink); border: 1px dashed var(--muted); }
+.blk.cev.logged { border-style: solid; border-color: var(--line); color: var(--muted); }
+.blk.cev:hover { border-color: var(--accent); }
+.blk.en { color: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.blk.en:hover { filter: brightness(1.08); }
+.blk.en.live { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px); }
+.nowline { position: absolute; left: 0; right: 0; height: 2px; background: var(--danger); z-index: 3; pointer-events: none; }
+.nowline::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.cal-note { font-size: 12px; color: var(--muted); }
+.cal-note.err { color: var(--danger); }
+.evd-meta { display: flex; flex-direction: column; gap: 2px; }
+.evd-meta .mono { color: var(--muted); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 20px; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 20; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 12px; }
+.toast .btn { padding: 2px 8px; }
+footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .punch { grid-template-columns: 1fr auto; padding: 10px 12px; }
+  .punch input[type=text], .punch select.proj { grid-column: 1 / -1; max-width: none; }
+  .punch .clock { text-align: left; font-size: 20px; }
+  .form { grid-template-columns: 1fr 1fr; }
+  .form .half { grid-column: 1 / -1; }
+  .entry { grid-template-columns: 4px minmax(0, 1fr) auto; }
+  .entry .acts { grid-column: 2 / -1; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .col .seg { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="label" id="today-label">Today</div>
+      <h1>Timecard</h1>
+    </div>
+    <span class="sync-pill" id="sync-pill" data-s="off"><i></i><span id="sync-text">Stored on this computer</span></span>
+  </header>
+
+  <form class="punch" id="punch" autocomplete="off">
+    <input type="text" id="punch-desc" placeholder="What are you working on?  (press / to jump here)" aria-label="What are you working on?">
+    <span class="chip" id="auto-chip" hidden title="Started automatically. It stops when the computer sleeps or the tracking day ends.">Auto</span>
+    <select class="proj" id="punch-proj" aria-label="Project"></select>
+    <span class="clock" id="clock">0:00:00</span>
+    <button class="go" id="go" type="submit">Start</button>
+  </form>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="log-h">
+      <div class="head">
+        <div>
+          <div class="label">Week log</div>
+          <h2 id="log-h">This week</h2>
+        </div>
+        <div class="btns">
+          <span class="seg-toggle" role="group" aria-label="View">
+            <button type="button" id="view-cal" aria-pressed="true">Calendar</button>
+            <button type="button" id="view-list" aria-pressed="false">List</button>
+          </span>
+          <button class="btn" id="import-btn" type="button" hidden>Import…</button>
+          <button class="btn" id="prev" type="button" aria-label="Previous week">←</button>
+          <button class="btn" id="thisweek" type="button">This week</button>
+          <button class="btn" id="next" type="button" aria-label="Next week">→</button>
+        </div>
+      </div>
+
+      <details class="add" id="add">
+        <summary id="add-summary">+ Add a past entry</summary>
+        <form class="form" id="entry-form" autocomplete="off">
+          <label class="field full"><span class="label">Description</span><input id="f-desc" type="text" placeholder="e.g. Sprint planning"></label>
+          <label class="field half"><span class="label">Project</span><select id="f-proj"></select></label>
+          <label class="field half"><span class="label">Date</span><input id="f-date" type="date"></label>
+          <label class="field half"><span class="label">Start</span><input id="f-start" type="time"></label>
+          <label class="field half"><span class="label">End</span><input id="f-end" type="time"></label>
+          <div class="row">
+            <span class="err" id="f-err" role="alert"></span>
+            <button class="btn ghost" type="button" id="f-cancel">Cancel</button>
+            <button class="btn primary" type="submit" id="f-save">Add entry</button>
+          </div>
+        </form>
+      </details>
+
+      <div id="log"></div>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-label="Week summary">
+        <div class="label">Week total</div>
+        <div class="total"><span class="big" id="week-total">0:00</span><span class="of" id="week-of"></span></div>
+        <div class="chart" id="chart" role="img" aria-label="Hours per day"></div>
+        <div class="projlist" id="projlist"></div>
+        <div class="btns"><a class="btn" id="export" href="#">Export week as CSV</a></div>
+      </section>
+
+      <section class="panel" aria-labelledby="g-h">
+        <div>
+          <div class="label">Google</div>
+          <h2 id="g-h">Calendar &amp; Sheets</h2>
+        </div>
+        <div id="gbody"><p class="hint">Checking connection…</p></div>
+      </section>
+
+      <section class="panel" aria-labelledby="auto-h">
+        <div>
+          <div class="label">Automation</div>
+          <h2 id="auto-h">Auto-tracking &amp; daily log</h2>
+        </div>
+        <div id="autobody"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="proj-h">
+        <div>
+          <div class="label">Projects</div>
+          <h2 id="proj-h">Weekly targets</h2>
+        </div>
+        <p class="hint">Set how many hours a week each project should get. Leave a target empty to just track it. Click a colour to change it.</p>
+        <div class="pedits" id="pedits"></div>
+        <div class="head">
+          <button class="btn" id="add-proj" type="button">+ Add project</button>
+          <button class="btn primary" id="save-proj" type="button" hidden>Save projects</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    <span>Data is stored on this computer. Closing this window keeps Timecard running in the tray.</span>
+    <button class="btn ghost" id="quit" type="button">Quit Timecard</button>
+  </footer>
+</div>
+
+<dialog id="import-dlg">
+  <form class="dlg" method="dialog" id="import-form">
+    <div class="head">
+      <div><div class="label">Import from Google Calendar</div><h2 id="imp-h">Events this week</h2></div>
+    </div>
+    <div class="inline">
+      <select id="imp-cal" aria-label="Calendar to import from"></select>
+    </div>
+    <div id="imp-list" class="evlist"><p class="hint" style="padding:12px">Loading events…</p></div>
+    <label class="field"><span class="label">File imported events under</span><select id="imp-proj"></select></label>
+    <div class="head">
+      <span class="err" id="imp-err" role="alert"></span>
+      <div class="btns">
+        <button class="btn ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn primary" id="imp-go" type="button">Import selected</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ev-dlg">
+  <form class="dlg" method="dialog">
+    <div><div class="label">Google Calendar event</div><h2 id="evd-title">Event</h2></div>
+    <div class="evd-meta"><span id="evd-when" class="mono"></span><span id="evd-state" class="hint"></span></div>
+    <label class="field" id="evd-proj-wrap"><span class="label">Project</span><select id="evd-proj"></select></label>
+    <div class="head">
+      <span class="err" id="evd-err" role="alert"></span>
+      <div class="btns">
+        <button class="btn ghost" value="cancel" type="submit">Close</button>
+        <button class="btn" id="evd-timer" type="button">Start timer for this</button>
+        <button class="btn primary" id="evd-log" type="button">Log this time</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+(() => {
+  "use strict";
+  const COLORS = ["#3b6fe0", "#1f9d8a", "#d9822b", "#b14fc5", "#e0517a", "#6b8e23", "#4a9ed6", "#8a6d5a"];
+  const $ = (id) => document.getElementById(id);
+
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "style") el.style.cssText = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (typeof v === "boolean" || k === "value") el[k] = v;
+      else el.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+    return el;
+  }
+
+  async function api(method, path, body) {
+    const r = await fetch(path, {
+      method, headers: { "Content-Type": "application/json", "X-Timecard": "1" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let j = {};
+    try { j = await r.json(); } catch {}
+    if (!r.ok) throw new Error(j.error || ("Request failed (" + r.status + ")"));
+    return j;
+  }
+
+  // ---------- time helpers ----------
+  const DAY = 86400000;
+  const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const startOfWeek = (t) => { const d = new Date(startOfDay(t)); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d.getTime(); };
+  const addDays = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); };
+  const hm = (ms) => { const m = Math.round(ms / 60000); return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"); };
+  const hms = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+  const hrs = (ms) => ms / 3600000;
+  const clockTime = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const dayName = (t) => new Date(t).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+  const isoDate = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const hhmm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : clockTime(t); };
+
+  // ---------- state ----------
+  let projects = [], running = null, google = null, calendars = null, auto = null;
+  let weekStart = startOfWeek(Date.now());
+  let entries = [];
+  let editingId = null, draftProjects = null;
+
+  const projById = (id) => projects.find((p) => p.id === id);
+  const projColor = (id) => (projById(id) || {}).color || "var(--muted)";
+  const projName = (id) => (projById(id) || {}).name || "No project";
+
+  async function loadState() {
+    const s = await api("GET", "/api/state");
+    projects = s.projects; running = s.running; google = s.google; auto = s.auto;
+  }
+  async function loadWeek() {
+    const r = await api("GET", "/api/entries?from=" + weekStart + "&to=" + addDays(weekStart, 7));
+    entries = r.entries;
+  }
+  async function refresh(opts = {}) {
+    try {
+      await Promise.all([loadState(), loadWeek()]);
+      renderPunch(); render(); renderSyncPill();
+      if (view === "calendar") loadCalEvents(opts.calendar === true).then(renderLog);
+      if (!draftProjects) renderProjectEditor();
+      if (opts.google !== false) renderGoogle();
+      if (!$("autobody").contains(document.activeElement)) renderAuto();
+      fillProjectSelect($("f-proj"), $("f-proj").value || (projects[0] && projects[0].id));
+    } catch (e) { toast("Can't reach Timecard. Is it still running? (" + e.message + ")"); }
+  }
+
+  function fillProjectSelect(sel, value) {
+    sel.textContent = "";
+    sel.append(h("option", { value: "" }, "No project"), ...projects.map((p) => h("option", { value: p.id }, p.name)));
+    sel.value = value && projById(value) ? value : "";
+  }
+
+  // ---------- timer ----------
+  let tick = null;
+  function renderPunch() {
+    const desc = $("punch-desc"), sel = $("punch-proj");
+    const typing = document.activeElement === desc;
+    fillProjectSelect(sel, running ? running.projectId : (sel.value || (projects[0] && projects[0].id)));
+    $("punch").classList.toggle("running", !!running);
+    $("go").textContent = running ? "Stop" : "Start";
+    $("auto-chip").hidden = !(running && running.auto);
+    if (running && !typing) desc.value = running.desc || "";
+    clearInterval(tick);
+    const upd = () => {
+      $("clock").textContent = running ? hms(Date.now() - running.start) : "0:00:00";
+      document.title = running ? hms(Date.now() - running.start).slice(0, -3) + " · " + (running.desc || projName(running.projectId)) : "Timecard";
+    };
+    upd();
+    if (running) tick = setInterval(upd, 1000);
+  }
+
+  $("punch").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      if (running) {
+        clearTimeout(syncT);
+        const r = await api("POST", "/api/timer/stop", { desc: $("punch-desc").value.trim() });
+        $("punch-desc").value = "";
+        toast(r.stopped ? "Logged " + hm(r.stopped.end - r.stopped.start) : "Timer stopped");
+      } else {
+        await api("POST", "/api/timer/start", { desc: $("punch-desc").value.trim(), projectId: $("punch-proj").value });
+      }
+      await refresh({ google: false });
+    } catch (e) { toast(e.message); }
+  });
+  let syncT = null;
+  function syncRunning() {
+    if (!running) return;
+    running.desc = $("punch-desc").value.trim();
+    running.projectId = $("punch-proj").value;
+    clearTimeout(syncT);
+    syncT = setTimeout(() => api("PATCH", "/api/timer", { desc: running.desc, projectId: running.projectId }).catch((e) => toast(e.message)), 700);
+  }
+  $("punch-desc").addEventListener("input", syncRunning);
+  $("punch-proj").addEventListener("change", syncRunning);
+
+  async function resume(e) {
+    try {
+      await api("POST", "/api/timer/start", { desc: e.desc, projectId: e.projectId });
+      $("punch-desc").value = e.desc || "";
+      await refresh({ google: false });
+      toast("Timer started");
+    } catch (err) { toast(err.message); }
+  }
+
+  // ---------- log ----------
+  function render() { renderLog(); renderSummary(); }
+
+  function renderLog() {
+    const log = $("log"); log.textContent = "";
+    const thisWeek = startOfWeek(Date.now());
+    $("log-h").textContent = weekStart === thisWeek ? "This week" :
+      new Date(weekStart).toLocaleDateString([], { month: "short", day: "numeric" }) + " – " +
+      new Date(addDays(weekStart, 6)).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    $("next").disabled = weekStart >= thisWeek;
+    $("today-label").textContent = new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+    $("export").href = "/api/export.csv?from=" + weekStart + "&to=" + addDays(weekStart, 7);
+    $("view-cal").setAttribute("aria-pressed", String(view === "calendar"));
+    $("view-list").setAttribute("aria-pressed", String(view === "list"));
+    document.querySelector(".grid").classList.toggle("wide", view === "calendar");
+    if (view === "calendar") { renderCalendar(log); return; }
+
+    if (!entries.length) {
+      log.append(h("div", { class: "empty" },
+        h("strong", {}, weekStart === thisWeek ? "No time logged this week yet" : "Nothing logged this week"),
+        h("span", {}, "Type what you're working on above and press Start, add a past entry, or import meetings from Google Calendar.")));
+      return;
+    }
+    const byDay = new Map();
+    entries.forEach((e) => { const k = startOfDay(e.start); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(e); });
+    [...byDay.keys()].sort((a, b) => b - a).forEach((k) => {
+      const list = byDay.get(k);
+      log.append(h("div", { class: "day" },
+        h("div", { class: "dayhead" },
+          h("h3", {}, startOfDay(Date.now()) === k ? "Today" : dayName(k)),
+          h("span", { class: "mono" }, hm(list.reduce((s, e) => s + (e.end - e.start), 0)))),
+        list.map(entryRow)));
+    });
+  }
+
+  function entryRow(e) {
+    const btn = (label, title, fn, cls) => h("button", { type: "button", class: "icon " + (cls || ""), title, "aria-label": title, onclick: fn }, label);
+    return h("div", { class: "entry" },
+      h("span", { class: "bar", style: "background:" + projColor(e.projectId) }),
+      h("div", {},
+        h("div", { class: "desc" + (e.desc ? "" : " none") }, e.desc || "No description"),
+        h("div", { class: "meta" },
+          h("span", {}, projName(e.projectId)),
+          h("span", { class: "mono" }, clockTime(e.start) + "–" + clockTime(e.end)),
+          e.source === "gcal" ? h("span", { class: "chip", title: "Imported from Google Calendar" }, "From calendar") : null,
+          e.source === "auto" ? h("span", { class: "chip", title: "Tracked automatically between wake and sleep" }, "Auto") : null,
+          e.onCalendar ? h("span", { class: "chip", title: "Also on your Google Calendar" }, "On calendar") : null)),
+      h("span", { class: "dur" }, hm(e.end - e.start)),
+      h("div", { class: "acts" },
+        btn("▶", "Start again", () => resume(e)),
+        btn("Edit", "Edit entry", () => openEdit(e)),
+        btn("✕", "Delete entry", () => del(e), "del")));
+  }
+
+  async function del(e) {
+    try {
+      await api("DELETE", "/api/entries/" + encodeURIComponent(e.id));
+      await refresh({ google: false });
+      toast(e.onCalendar ? "Entry deleted (and removed from your calendar)" : "Entry deleted", "Undo", async () => {
+        try {
+          await api("POST", "/api/entries", { desc: e.desc, projectId: e.projectId, start: e.start, end: e.end, source: e.source === "gcal" ? "manual" : e.source });
+          await refresh({ google: false });
+        } catch (err) { toast(err.message); }
+      });
+    } catch (err) { toast(err.message); }
+  }
+
+  // ---------- add / edit form ----------
+  function resetForm() {
+    editingId = null;
+    $("f-desc").value = "";
+    const now = Date.now();
+    $("f-date").value = isoDate(now);
+    $("f-start").value = hhmm(now - 3600000); $("f-end").value = hhmm(now);
+    $("f-save").textContent = "Add entry";
+    $("add-summary").textContent = "+ Add a past entry";
+    $("f-err").textContent = "";
+  }
+  function openEdit(e) {
+    editingId = e.id;
+    $("f-desc").value = e.desc || "";
+    fillProjectSelect($("f-proj"), e.projectId);
+    $("f-date").value = isoDate(e.start);
+    $("f-start").value = hhmm(e.start); $("f-end").value = hhmm(e.end);
+    $("f-save").textContent = "Save changes";
+    $("add-summary").textContent = "Editing entry";
+    $("f-err").textContent = "";
+    $("add").open = true;
+    $("add").scrollIntoView({ block: "nearest", behavior: "smooth" });
+    $("f-desc").focus();
+  }
+  $("f-cancel").addEventListener("click", () => { resetForm(); $("add").open = false; });
+  $("entry-form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const d = $("f-date").value, s = $("f-start").value, en = $("f-end").value;
+    if (!d || !s || !en) { $("f-err").textContent = "Fill in the date, start and end time."; return; }
+    const start = new Date(d + "T" + s).getTime();
+    let end = new Date(d + "T" + en).getTime();
+    if (end <= start) end += DAY; // crosses midnight
+    const body = { desc: $("f-desc").value.trim(), projectId: $("f-proj").value, start, end };
+    try {
+      if (editingId) await api("PUT", "/api/entries/" + encodeURIComponent(editingId), body);
+      else await api("POST", "/api/entries", body);
+    } catch (e) { $("f-err").textContent = e.message; return; }
+    toast(editingId ? "Entry updated" : "Entry added · " + hm(end - start));
+    resetForm(); $("add").open = false;
+    weekStart = startOfWeek(start);
+    await refresh({ google: false });
+  });
+
+  // ---------- summary ----------
+  function renderSummary() {
+    const total = entries.reduce((s, e) => s + (e.end - e.start), 0);
+    const live = running && running.start >= weekStart && running.start < addDays(weekStart, 7) ? Date.now() - running.start : 0;
+    $("week-total").textContent = hm(total + live);
+    const target = projects.reduce((s, p) => s + (Number(p.target) || 0), 0);
+    $("week-of").textContent = target ? "of " + target + "h planned" + (live ? " · incl. running" : "") : (live ? "incl. running timer" : "");
+
+    const days = [...Array(7)].map((_, i) => addDays(weekStart, i));
+    const perDay = days.map((d) => {
+      const m = new Map();
+      entries.filter((e) => startOfDay(e.start) === d).forEach((e) => m.set(e.projectId || "", (m.get(e.projectId || "") || 0) + (e.end - e.start)));
+      return m;
+    });
+    const totals = perDay.map((m) => [...m.values()].reduce((a, b) => a + b, 0));
+    const maxH = Math.max(8, Math.ceil(Math.max(...totals.map(hrs)) / 2) * 2);
+    const step = maxH <= 8 ? 2 : 4;
+    const y = h("div", { class: "yaxis" }), plot = h("div", { class: "plot" });
+    for (let v = 0; v <= maxH; v += step) {
+      y.append(h("span", { style: "bottom:" + (v / maxH * 100) + "%" }, v + "h"));
+      if (v > 0) plot.append(h("div", { class: "gridline", style: "bottom:" + (v / maxH * 100) + "%" }));
+    }
+    const today = startOfDay(Date.now());
+    days.forEach((d, i) => plot.append(h("div", {
+      class: "col" + (d === today ? " today" : ""),
+      title: new Date(d).toLocaleDateString([], { weekday: "long" }) + ": " + hm(totals[i]),
+    }, [...perDay[i].entries()].map(([pid, ms]) => h("div", { class: "seg", style: "height:" + (hrs(ms) / maxH * 100) + "%;background:" + projColor(pid) })))));
+    const x = h("div", { class: "xaxis" }, days.map((d, i) => h("div", {},
+      new Date(d).toLocaleDateString([], { weekday: "short" }).slice(0, 2), h("b", {}, totals[i] ? hrs(totals[i]).toFixed(1) : "–"))));
+    $("chart").replaceChildren(y, plot, x);
+
+    const byProj = new Map();
+    entries.forEach((e) => byProj.set(e.projectId || "", (byProj.get(e.projectId || "") || 0) + (e.end - e.start)));
+    const rows = projects.map((p) => ({ name: p.name, color: p.color, target: Number(p.target) || 0, ms: byProj.get(p.id) || 0 }));
+    const other = [...byProj.entries()].filter(([id]) => !projById(id)).reduce((s, [, ms]) => s + ms, 0);
+    if (other) rows.push({ name: "No project", color: "var(--muted)", target: 0, ms: other });
+    const pl = $("projlist"); pl.textContent = "";
+    rows.filter((r) => r.ms || r.target).forEach((r) => {
+      const over = r.target && hrs(r.ms) > r.target;
+      pl.append(h("div", { class: "projrow" },
+        h("div", { class: "line1" },
+          h("span", { class: "name" }, h("span", { class: "dot", style: "background:" + r.color }), h("span", {}, r.name)),
+          h("span", { class: "mono" + (over ? " over" : "") }, hrs(r.ms).toFixed(1) + (r.target ? " / " + r.target + "h" : "h"))),
+        r.target ? h("div", { class: "meter" }, h("div", { style: "width:" + Math.min(100, hrs(r.ms) / r.target * 100) + "%;background:" + r.color })) : null));
+    });
+    if (!pl.children.length) pl.append(h("p", { class: "hint" }, "Project totals show up here as you log time."));
+  }
+
+  // ---------- projects ----------
+  function renderProjectEditor() {
+    const list = draftProjects || projects;
+    $("pedits").replaceChildren(...list.map((p, i) => h("div", { class: "pedit" },
+      h("button", { type: "button", class: "swatch", style: "background:" + p.color, title: "Change colour", "aria-label": "Change colour for " + p.name,
+        onclick: () => { edit(); const k = COLORS.indexOf(draftProjects[i].color); draftProjects[i].color = COLORS[(k + 1) % COLORS.length]; renderProjectEditor(); } }),
+      h("input", { type: "text", value: p.name, id: "pn-" + p.id, "aria-label": "Project name", oninput: (ev) => { edit(); draftProjects[i].name = ev.target.value; } }),
+      h("input", { type: "number", min: "0", max: "80", step: "0.5", placeholder: "– h", class: "mono", value: p.target ? String(p.target) : "", id: "pt-" + p.id,
+        "aria-label": "Weekly target hours for " + p.name, oninput: (ev) => { edit(); draftProjects[i].target = ev.target.value === "" ? 0 : Math.max(0, Number(ev.target.value)); } }),
+      h("button", { type: "button", class: "icon del", title: "Remove project", "aria-label": "Remove " + p.name,
+        onclick: () => { edit(); draftProjects.splice(i, 1); renderProjectEditor(); } }, "✕"))));
+    $("save-proj").hidden = !draftProjects;
+  }
+  function edit() { if (!draftProjects) { draftProjects = JSON.parse(JSON.stringify(projects)); $("save-proj").hidden = false; } }
+  $("add-proj").addEventListener("click", () => {
+    edit();
+    const used = new Set(draftProjects.map((p) => p.color));
+    draftProjects.push({ id: "p-" + Date.now().toString(36), name: "New project", color: COLORS.find((c) => !used.has(c)) || COLORS[draftProjects.length % COLORS.length], target: 0 });
+    renderProjectEditor();
+    const inp = $("pedits").lastElementChild.querySelector("input"); inp.focus(); inp.select();
+  });
+  $("save-proj").addEventListener("click", async () => {
+    try {
+      await api("PUT", "/api/projects", { projects: draftProjects.map((p) => ({ ...p, name: p.name.trim() || "Untitled" })) });
+      draftProjects = null;
+      await refresh({ google: false });
+      toast("Projects saved");
+    } catch (e) { toast(e.message); }
+  });
+
+  // ---------- week nav ----------
+  const goWeek = async (w) => {
+    weekStart = w;
+    await loadWeek().catch((e) => toast(e.message));
+    render();
+    if (view === "calendar") { await loadCalEvents(); renderLog(); }
+  };
+
+  // ---------- week calendar view ----------
+  let view = "calendar";
+  try { view = localStorage.getItem("timecard.view") || "calendar"; } catch {}
+  let calEvents = null, calKey = "", calErr = "", calLoading = false;
+
+  async function loadCalEvents(force) {
+    if (!google || !google.connected) { calEvents = null; calKey = ""; return; }
+    const cal = google.settings.importCalendarId || "primary";
+    const key = cal + "|" + weekStart;
+    if (!force && key === calKey && calEvents) return;
+    calKey = key; calLoading = true; calErr = "";
+    if (view === "calendar") renderLog();
+    try {
+      const r = await api("GET", "/api/google/events?calendar=" + encodeURIComponent(cal) + "&from=" + weekStart + "&to=" + addDays(weekStart, 7));
+      if (calKey === key) calEvents = r.events;
+    } catch (e) { if (calKey === key) { calErr = e.message; calEvents = []; } }
+    if (calKey === key) calLoading = false;
+  }
+
+  function setView(v) {
+    view = v;
+    try { localStorage.setItem("timecard.view", v); } catch {}
+    renderLog();
+    if (v === "calendar") loadCalEvents().then(renderLog);
+  }
+  $("view-cal").addEventListener("click", () => setView("calendar"));
+  $("view-list").addEventListener("click", () => setView("list"));
+
+  // Greedy lane layout: overlapping items sit side by side.
+  function layoutLanes(items) {
+    items.sort((a, b) => a.s - b.s || b.e - a.e);
+    let cluster = [], clusterEnd = -1, laneEnds = [];
+    const flush = () => { const n = laneEnds.length; cluster.forEach((it) => { it.lanes = n; }); cluster = []; laneEnds = []; };
+    for (const it of items) {
+      if (it.s >= clusterEnd) { flush(); clusterEnd = -1; }
+      let lane = laneEnds.findIndex((end) => end <= it.s);
+      if (lane < 0) { lane = laneEnds.length; laneEnds.push(it.e); } else laneEnds[lane] = it.e;
+      it.lane = lane; cluster.push(it); clusterEnd = Math.max(clusterEnd, it.e);
+    }
+    flush();
+    return items;
+  }
+
+  function renderCalendar(log) {
+    const connected = !!(google && google.connected);
+    const days = [...Array(7)].map((_, i) => addDays(weekStart, i));
+    const today = startOfDay(Date.now());
+    const evs = connected && calEvents ? calEvents : [];
+    const live = running ? [{ id: "__running", desc: running.desc, projectId: running.projectId, start: running.start, end: Date.now(), live: true }] : [];
+    const ents = [...entries, ...live.filter((r) => r.start >= weekStart && r.start < addDays(weekStart, 7))];
+
+    // Visible hour range: 8–18 by default, widened to fit everything this week.
+    let minH = 8, maxH = 18;
+    const hourOf = (t) => (t - startOfDay(t)) / 3600000;
+    for (const x of [...ents, ...evs]) {
+      minH = Math.min(minH, Math.floor(hourOf(x.start)));
+      const endH = startOfDay(x.end) > startOfDay(x.start) ? 24 : Math.ceil(hourOf(x.end));
+      maxH = Math.max(maxH, endH);
+    }
+    if (days.includes(today)) { const n = hourOf(Date.now()); minH = Math.min(minH, Math.floor(n)); maxH = Math.max(maxH, Math.ceil(n + 0.01)); }
+    minH = Math.max(0, minH); maxH = Math.min(24, maxH);
+    const HPX = 44, height = (maxH - minH) * HPX;
+    const y = (dayStart, t) => Math.max(0, Math.min(height, ((t - dayStart) / 3600000 - minH) * HPX));
+
+    // Toolbar
+    const bar = h("div", { class: "calbar" },
+      h("div", { class: "legend" },
+        h("span", {}, h("i", { style: "background:var(--accent)" }), "Logged time"),
+        connected ? h("span", {}, h("i", { style: "background:var(--field);border:1px dashed var(--muted)" }), "Google Calendar (click to log)") : null),
+      connected
+        ? h("div", { class: "btns" },
+            calSelectFor("cal-view-cal", google.settings.importCalendarId || "primary", async (ev) => {
+              await saveSettings({ importCalendarId: ev.target.value }); await loadCalEvents(true); renderLog();
+            }),
+            h("button", { class: "btn", type: "button", title: "Reload events from Google", onclick: async () => { await loadCalEvents(true); renderLog(); } }, "↻"))
+        : h("span", { class: "cal-note" }, "Connect Google in the side panel to see your calendar here."));
+    const note = calErr ? h("p", { class: "cal-note err" }, "Couldn't load calendar: " + calErr)
+      : calLoading ? h("p", { class: "cal-note" }, "Loading calendar events…")
+      : (connected && calEvents && !calEvents.length) ? h("p", { class: "cal-note" }, "No timed events on this calendar this week.")
+      : null;
+
+    // Grid
+    const grid = h("div", { class: "cal", style: "--hpx:" + HPX + "px" });
+    grid.append(h("div", { class: "corner" }));
+    days.forEach((d) => {
+      const tot = entries.filter((e) => startOfDay(e.start) === d).reduce((s, e) => s + (e.end - e.start), 0);
+      grid.append(h("div", { class: "dh" + (d === today ? " today" : "") },
+        h("span", {}, new Date(d).toLocaleDateString([], { weekday: "short", day: "numeric" })),
+        h("span", { class: "mono" }, tot ? hm(tot) : "")));
+    });
+    const hours = h("div", { class: "hours", style: "height:" + height + "px" });
+    for (let k = minH + 1; k < maxH; k++) hours.append(h("span", { style: "top:" + ((k - minH) * HPX) + "px" }, String(k).padStart(2, "0") + ":00"));
+    grid.append(hours);
+
+    const split = connected && evs.length > 0;
+    days.forEach((d) => {
+      const dEnd = addDays(d, 1);
+      const col = h("div", { class: "dc" + (d === today ? " today" : ""), style: "height:" + height + "px" });
+      const place = (items, left, width, mk) => layoutLanes(items).forEach((it) => {
+        const top = y(d, it.s), bot = y(d, it.e);
+        const w = width / it.lanes;
+        const el = mk(it, bot - top);
+        el.style.top = top + "px";
+        el.style.height = Math.max(14, bot - top - 2) + "px";
+        el.style.left = "calc(" + (left + w * it.lane) + "% + 2px)";
+        el.style.width = "calc(" + w + "% - 4px)";
+        col.append(el);
+      });
+      const dayEvs = evs.filter((e) => e.start < dEnd && e.end > d).map((e) => ({ ...e, s: Math.max(e.start, d), e: Math.min(e.end, dEnd) }));
+      const dayEnts = ents.filter((e) => startOfDay(e.start) === d).map((e) => ({ ...e, s: e.start, e: Math.min(e.end, dEnd) }));
+      place(dayEvs, 0, split ? 50 : 100, (ev, px) => h("button", {
+        type: "button", class: "blk cev" + (ev.imported ? " logged" : ""),
+        title: ev.summary + "\n" + clockTime(ev.start) + "–" + clockTime(ev.end) + (ev.imported ? "\nAlready logged" : "\nClick to log this time"),
+        onclick: () => openEvent(ev),
+      }, h("span", { class: "t" }, (ev.imported ? "✓ " : "") + ev.summary), px > 30 ? h("span", { class: "s" }, clockTime(ev.start) + "–" + clockTime(ev.end)) : null));
+      place(dayEnts, split ? 50 : 0, split ? 50 : 100, (en, px) => h("button", {
+        type: "button", class: "blk en" + (en.live ? " live" : ""), style: "background-color:" + projColor(en.projectId),
+        title: (en.desc || "No description") + "\n" + projName(en.projectId) + " · " + clockTime(en.start) + "–" + (en.live ? "now" : clockTime(en.end)) + " (" + hm(en.end - en.start) + ")",
+        onclick: () => en.live ? $("punch-desc").focus() : openEdit(entries.find((x) => x.id === en.id)),
+      }, h("span", { class: "t" }, en.desc || projName(en.projectId)), px > 30 ? h("span", { class: "s" }, (en.live ? "Running · " : "") + hm(en.end - en.start)) : null));
+      if (d === today) col.append(h("div", { class: "nowline", style: "top:" + y(d, Date.now()) + "px" }));
+      grid.append(col);
+    });
+
+    log.append(bar, note || "", h("div", { class: "calwrap" }, grid));
+  }
+
+  function calSelectFor(id, value, onchange) {
+    if (!calendars) { ensureCalendars().then(() => { if (view === "calendar") renderLog(); }); return h("span"); }
+    const sel = h("select", { id, onchange, "aria-label": "Calendar to show" },
+      calendars.map((c) => h("option", { value: c.primary ? "primary" : c.id }, c.name + (c.primary ? " (primary)" : ""))));
+    sel.value = value; if (sel.selectedIndex < 0) sel.value = "primary";
+    return sel;
+  }
+
+  // Event details dialog
+  let openEv = null;
+  function openEvent(ev) {
+    openEv = ev;
+    const ended = ev.end <= Date.now(), started = ev.start <= Date.now();
+    $("evd-title").textContent = ev.summary;
+    $("evd-when").textContent = new Date(ev.start).toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }) + " · " + clockTime(ev.start) + "–" + clockTime(ev.end) + " · " + hm(ev.end - ev.start);
+    $("evd-state").textContent = ev.imported ? "This event is already in your log." : ended ? "" : started ? "This event is happening now. You can log it once it ends, or start the timer." : "This event hasn't started yet. You can log it once it's over.";
+    fillProjectSelect($("evd-proj"), (projects.find((p) => /meet/i.test(p.name)) || {}).id || "");
+    $("evd-proj-wrap").hidden = ev.imported;
+    $("evd-log").hidden = ev.imported || !ended;
+    $("evd-timer").hidden = ev.imported || ended;
+    $("evd-err").textContent = "";
+    $("ev-dlg").showModal();
+  }
+  $("evd-log").addEventListener("click", async () => {
+    const ev = openEv;
+    try {
+      await api("POST", "/api/google/import", { calendar: google.settings.importCalendarId || "primary", projectId: $("evd-proj").value, events: [ev] });
+      ev.imported = true;
+      const c = (calEvents || []).find((x) => x.id === ev.id); if (c) c.imported = true;
+      $("ev-dlg").close();
+      toast("Logged “" + ev.summary + "” · " + hm(ev.end - ev.start));
+      await refresh({ google: false });
+    } catch (e) { $("evd-err").textContent = e.message; }
+  });
+  $("evd-timer").addEventListener("click", async () => {
+    $("ev-dlg").close();
+    await resume({ desc: openEv.summary, projectId: $("evd-proj").value });
+  });
+  $("prev").addEventListener("click", () => goWeek(addDays(weekStart, -7)));
+  $("next").addEventListener("click", () => goWeek(Math.min(addDays(weekStart, 7), startOfWeek(Date.now()))));
+  $("thisweek").addEventListener("click", () => goWeek(startOfWeek(Date.now())));
+
+  // ---------- Google ----------
+  function renderSyncPill() {
+    const g = google, pill = $("sync-pill");
+    if (!g || !g.connected || (!g.settings.calendarPush && !g.settings.sheetSync)) {
+      pill.dataset.s = "off"; $("sync-text").textContent = "Stored on this computer";
+    } else if (g.lastError) {
+      pill.dataset.s = "err"; $("sync-text").textContent = g.lastError.what + " sync failed";
+      pill.title = g.lastError.message;
+    } else if (g.pending) {
+      pill.dataset.s = "busy"; $("sync-text").textContent = "Syncing to Google…"; pill.title = "";
+    } else {
+      pill.dataset.s = "ok"; pill.title = "";
+      const t = Math.max(g.lastOk.calendar || 0, g.lastOk.sheet || 0);
+      $("sync-text").textContent = "Synced to Google" + (t ? " · " + ago(t) : "");
+    }
+    $("import-btn").hidden = !(g && g.connected);
+    const sl = $("g-status");
+    if (sl && g) {
+      sl.className = "status-line" + (g.lastError ? " err" : "");
+      sl.textContent = g.lastError ? g.lastError.what + ": " + g.lastError.message :
+        [g.lastOk.calendar ? "Calendar updated " + ago(g.lastOk.calendar) : "", g.lastOk.sheet ? "Sheet updated " + ago(g.lastOk.sheet) : ""].filter(Boolean).join(" · ");
+    }
+  }
+
+  async function saveSettings(patch) {
+    try { google = await api("POST", "/api/settings", patch); renderSyncPill(); return true; }
+    catch (e) { toast(e.message); return false; }
+  }
+
+  async function ensureCalendars() {
+    if (calendars) return calendars;
+    try { calendars = (await api("GET", "/api/google/calendars")).calendars; }
+    catch (e) { toast(e.message); calendars = [{ id: "primary", name: "Primary calendar", primary: true, writable: true }]; }
+    return calendars;
+  }
+  function calSelect(id, value, writableOnly, onchange) {
+    const list = (calendars || []).filter((c) => !writableOnly || c.writable);
+    const sel = h("select", { id, onchange }, list.map((c) => h("option", { value: c.primary ? "primary" : c.id }, c.name + (c.primary ? " (primary)" : ""))));
+    sel.value = value; if (sel.selectedIndex < 0) sel.value = "primary";
+    return sel;
+  }
+
+  async function renderGoogle() {
+    const box = $("gbody"), g = google;
+    if (!g) return;
+    if (!g.hasClient) {
+      const ta = h("textarea", { id: "g-client", placeholder: '{"installed":{"client_id":"…","client_secret":"…", …}}', "aria-label": "OAuth client JSON" });
+      const err = h("p", { class: "err", role: "alert" });
+      box.replaceChildren(h("div", { class: "gsec" },
+        h("p", {}, "Connect Google to put your entries on a calendar, keep a Google Sheet of all your time, and import meetings. This needs a one-time setup:"),
+        h("ol", { class: "steps" },
+          h("li", {}, "Open ", h("a", { href: "https://console.cloud.google.com/apis/credentials", target: "_blank", rel: "noopener" }, "Google Cloud › Credentials"), " and create or pick a project."),
+          h("li", {}, "Enable the ", h("b", {}, "Google Calendar API"), " and ", h("b", {}, "Google Sheets API"), " (APIs & Services › Library)."),
+          h("li", {}, "Set up the OAuth consent screen (External, add yourself as a test user)."),
+          h("li", {}, "Create credentials › OAuth client ID › Application type ", h("b", {}, "Desktop app"), ", then download the JSON."),
+          h("li", {}, "Paste the file's contents below, or save it as ", h("code", {}, g.clientPath), ".")),
+        ta, err,
+        h("div", { class: "btns" }, h("button", { class: "btn primary", type: "button", onclick: async () => {
+          try { google = await api("POST", "/api/google/client", { json: ta.value }); renderGoogle(); toast("OAuth client saved"); }
+          catch (e) { err.textContent = e.message; }
+        } }, "Save client"))));
+      renderSyncPill();
+      return;
+    }
+    if (!g.connected) {
+      box.replaceChildren(h("div", { class: "gsec" },
+        h("p", {}, "Sign in with Google to turn on Calendar and Sheets sync. Timecard asks for access to your calendar events, your calendar list, and your spreadsheets."),
+        h("div", { class: "btns" },
+          h("a", { class: "btn primary", href: "/oauth/start" }, "Connect Google account"),
+          h("button", { class: "btn ghost", type: "button", onclick: () => { google = { ...g, hasClient: false }; renderGoogle(); } }, "Use a different OAuth client")),
+        h("p", { class: "hint" }, "Google may warn that the app isn't verified. That's expected for your own OAuth client: choose Continue.")));
+      renderSyncPill();
+      return;
+    }
+
+    await ensureCalendars();
+    const s = g.settings;
+    const sheetInput = h("input", { type: "text", id: "g-sheet", value: s.sheetId ? "https://docs.google.com/spreadsheets/d/" + s.sheetId : "", placeholder: "Paste a Google Sheet link", "aria-label": "Google Sheet link" });
+    box.replaceChildren(
+      h("div", { class: "gsec" },
+        h("div", { class: "head" },
+          h("span", { class: "hint" }, "Connected" + (g.account ? " as " : ""), g.account ? h("b", {}, g.account) : null),
+          h("button", { class: "btn ghost danger", type: "button", onclick: async () => {
+            try { google = await api("POST", "/api/google/disconnect"); calendars = null; calEvents = null; calKey = ""; renderGoogle(); renderLog(); toast("Google disconnected"); } catch (e) { toast(e.message); }
+          } }, "Disconnect"))),
+      h("div", { class: "gsec" },
+        h("h3", {}, "Calendar"),
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "g-calpush", checked: !!s.calendarPush, onchange: (ev) => saveSettings({ calendarPush: ev.target.checked }) }),
+          h("span", {}, "Add each finished entry to my calendar", h("br"), h("span", { class: "hint" }, "Edits and deletes are mirrored. Events are marked as free so they don't block your availability."))),
+        h("div", { class: "inline" }, h("span", { class: "hint" }, "Calendar:"), calSelect("g-cal", s.calendarId, true, (ev) => saveSettings({ calendarId: ev.target.value }))),
+        h("div", { class: "btns" },
+          h("button", { class: "btn", type: "button", onclick: openImport }, "Import events as entries…"),
+          h("button", { class: "btn ghost", type: "button", title: "Add entries from the last 30 days that aren't on the calendar yet", onclick: async () => {
+            try { const r = await api("POST", "/api/google/push", { days: 30 }); toast(r.queued ? "Adding " + r.queued + " entries to your calendar" : "Everything from the last 30 days is already on your calendar"); setTimeout(() => refresh(), 2500); }
+            catch (e) { toast(e.message); }
+          } }, "Add missing (30 days)"))),
+      h("div", { class: "gsec" },
+        h("h3", {}, "Google Sheet log"),
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "g-sheetsync", checked: !!s.sheetSync, onchange: async (ev) => {
+            if (ev.target.checked && !s.sheetId) { ev.target.checked = false; toast("Paste a sheet link or create a new sheet first."); return; }
+            await saveSettings({ sheetSync: ev.target.checked });
+          } }),
+          h("span", {}, "Keep a sheet updated with all my entries", h("br"), h("span", { class: "hint" }, "Timecard writes every entry to a tab called “Timecard”. Edits you make on that tab are overwritten, so build reports on other tabs."))),
+        h("div", { class: "inline" }, sheetInput,
+          h("button", { class: "btn", type: "button", onclick: async () => {
+            if (await saveSettings({ sheetId: sheetInput.value })) { toast(google.settings.sheetId ? "Sheet saved" : "Sheet removed"); renderGoogle(); }
+          } }, "Save")),
+        h("div", { class: "btns" },
+          s.sheetId ? h("a", { class: "btn", href: "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(s.sheetId), target: "_blank", rel: "noopener" }, "Open sheet ↗") : null,
+          s.sheetId ? h("button", { class: "btn", type: "button", onclick: async (ev) => {
+            ev.target.disabled = true;
+            try { google = await api("POST", "/api/google/sheet/sync"); toast("Sheet updated"); renderSyncPill(); } catch (e) { toast(e.message); }
+            ev.target.disabled = false;
+          } }, "Sync now") : null,
+          h("button", { class: "btn" + (s.sheetId ? " ghost" : ""), type: "button", onclick: async (ev) => {
+            ev.target.disabled = true;
+            try { google = await api("POST", "/api/google/sheet/create"); toast("Created “Timecard log” in your Google Drive"); renderGoogle(); }
+            catch (e) { toast(e.message); ev.target.disabled = false; }
+          } }, "Create a new sheet"))),
+      h("p", { class: "status-line", id: "g-status" }));
+    renderSyncPill();
+  }
+
+  // ---------- automation panel ----------
+  function renderAuto() {
+    if (!google || !auto) return;
+    const s = google.settings;
+    const set = async (patch) => { await saveSettings(patch); renderAuto(); };
+    const projSel = h("select", { id: "a-proj", "aria-label": "Project for auto-tracking", onchange: (ev) => set({ autoProjectId: ev.target.value }) });
+    fillProjectSelect(projSel, s.autoProjectId);
+    const sheetReady = google.connected && s.sheetId;
+    const fmtDate = (d) => d ? new Date(d + "T12:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : "";
+    $("autobody").replaceChildren(...[
+      h("div", { class: "gsec" },
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "a-on", checked: !!s.autoTrack, onchange: (ev) => set({ autoTrack: ev.target.checked }) }),
+          h("span", {}, "Track automatically while the computer is awake", h("br"),
+            h("span", { class: "hint" }, "Starts a timer when the computer wakes up or Timecard starts during the hours below. Any running timer stops at the moment the computer sleeps or shuts down, and the auto timer stops at the end time."))),
+        h("div", { class: "inline" },
+          h("span", { class: "hint" }, "From"),
+          h("input", { type: "time", id: "a-start", value: s.autoStart, style: "flex:0 1 120px", onchange: (ev) => set({ autoStart: ev.target.value }) }),
+          h("span", { class: "hint" }, "to"),
+          h("input", { type: "time", id: "a-end", value: s.autoEnd, style: "flex:0 1 120px", onchange: (ev) => set({ autoEnd: ev.target.value }) })),
+        h("div", { class: "inline" },
+          h("input", { type: "text", id: "a-desc", value: s.autoDesc, placeholder: "Description", "aria-label": "Description for auto-tracked time", onchange: (ev) => set({ autoDesc: ev.target.value.trim() }) }),
+          projSel),
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "a-wd", checked: !!s.autoWeekdaysOnly, onchange: (ev) => set({ autoWeekdaysOnly: ev.target.checked }) }),
+          h("span", {}, "Weekdays only")),
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "a-login", checked: !!auto.autostart, onchange: async (ev) => {
+            try { auto = await api("POST", "/api/autostart", { enabled: ev.target.checked }); toast(ev.target.checked ? "Timecard will start when you log in" : "Timecard won't start at login"); }
+            catch (e) { toast(e.message); }
+            renderAuto();
+          } }),
+          h("span", {}, "Start Timecard in the background when I log in", h("br"),
+            h("span", { class: "hint" }, "Auto-tracking only works while Timecard is running.")))),
+      h("div", { class: "gsec" },
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "a-daily", checked: !!s.dailySheetLog, onchange: (ev) => set({ dailySheetLog: ev.target.checked }) }),
+          h("span", {}, "Log each day to my Google Sheet at " + s.autoEnd, h("br"),
+            h("span", { class: "hint" }, "Fills a “Daily” tab with one row per day (hours per project, first start, last end) and refreshes the “Timecard” entries tab. If Timecard isn't running at " + s.autoEnd + ", it catches up the next time it starts."))),
+        !sheetReady ? h("p", { class: "hint" }, google.connected ? "Add a Google Sheet in the Calendar & Sheets panel to turn this on." : "Connect Google and add a sheet to turn this on.") :
+          h("div", { class: "inline" },
+            h("span", { class: "hint" }, auto.lastDailyLog ? "Logged through " + fmtDate(auto.lastDailyLog) : "Not logged yet"),
+            h("button", { class: "btn", type: "button", onclick: async (ev) => {
+              ev.target.disabled = true;
+              try { auto = await api("POST", "/api/daily/run"); toast("Daily log written to your sheet"); renderAuto(); }
+              catch (e) { toast(e.message); ev.target.disabled = false; }
+            } }, "Log now"))),
+      auto.events.length ? h("div", { class: "gsec" },
+        h("h3", {}, "Recent activity"),
+        auto.events.map((e) => h("p", { class: "hint" }, e.text))) : null,
+      !auto.notifications ? h("p", { class: "hint" }, "Install notify-send (libnotify-bin) to get desktop notifications when tracking starts or stops.") : null,
+    ].filter(Boolean));
+  }
+
+  // Import dialog
+  let impEvents = [];
+  async function openImport() {
+    await ensureCalendars();
+    const sel = $("imp-cal");
+    sel.replaceChildren(...calendars.map((c) => h("option", { value: c.primary ? "primary" : c.id }, c.name + (c.primary ? " (primary)" : ""))));
+    sel.value = google.settings.importCalendarId || "primary"; if (sel.selectedIndex < 0) sel.value = "primary";
+    const pid = (projects.find((p) => /meet/i.test(p.name)) || {}).id || "";
+    fillProjectSelect($("imp-proj"), pid);
+    $("imp-h").textContent = "Events " + ($("log-h").textContent === "This week" ? "this week" : $("log-h").textContent);
+    $("imp-err").textContent = "";
+    $("import-dlg").showModal();
+    loadImport();
+  }
+  async function loadImport() {
+    const list = $("imp-list"); list.replaceChildren(h("p", { class: "hint", style: "padding:12px" }, "Loading events…"));
+    const cal = $("imp-cal").value;
+    try {
+      const end = Math.min(addDays(weekStart, 7), Date.now());
+      const r = await api("GET", "/api/google/events?calendar=" + encodeURIComponent(cal) + "&from=" + weekStart + "&to=" + end);
+      impEvents = r.events;
+    } catch (e) { list.replaceChildren(h("p", { class: "err", style: "padding:12px" }, e.message)); impEvents = []; return; }
+    if (!impEvents.length) { list.replaceChildren(h("p", { class: "hint", style: "padding:12px" }, "No timed events on this calendar so far this week. All-day events, declined meetings and Timecard's own entries are left out.")); return; }
+    list.replaceChildren(...impEvents.map((ev, i) => h("label", { class: "ev" + (ev.imported ? " done" : "") },
+      h("input", { type: "checkbox", "data-i": String(i), checked: !ev.imported, disabled: ev.imported }),
+      h("div", {}, h("div", {}, ev.summary), h("div", { class: "when mono" }, new Date(ev.start).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " · " + clockTime(ev.start) + "–" + clockTime(ev.end))),
+      h("span", { class: "mono hint" }, ev.imported ? "Imported" : hm(ev.end - ev.start)))));
+  }
+  $("imp-cal").addEventListener("change", () => { saveSettings({ importCalendarId: $("imp-cal").value }); loadImport(); });
+  $("import-btn").addEventListener("click", openImport);
+  $("imp-go").addEventListener("click", async () => {
+    const chosen = [...$("imp-list").querySelectorAll("input[type=checkbox]:checked:not(:disabled)")].map((c) => impEvents[Number(c.dataset.i)]);
+    if (!chosen.length) { $("imp-err").textContent = "Select at least one event."; return; }
+    try {
+      const r = await api("POST", "/api/google/import", { calendar: $("imp-cal").value, projectId: $("imp-proj").value, events: chosen });
+      $("import-dlg").close();
+      toast("Imported " + r.added + " event" + (r.added === 1 ? "" : "s"));
+      await refresh({ google: false, calendar: true });
+    } catch (e) { $("imp-err").textContent = e.message; }
+  });
+
+  // ---------- misc ----------
+  $("quit").addEventListener("click", async () => {
+    try { await api("POST", "/api/quit"); } catch {}
+    document.body.replaceChildren(h("div", { class: "empty", style: "margin:40px auto;max-width:420px" },
+      h("strong", {}, "Timecard has stopped"), h("span", {}, "Your entries are saved. Start it again from your app menu or with python3 timecard.py.")));
+    clearInterval(tick); clearInterval(poll);
+  });
+
+  let toastT = null;
+  function toast(msg, actionLabel, action) {
+    const t = $("toast");
+    t.replaceChildren(h("span", {}, msg), actionLabel ? h("button", { type: "button", class: "btn", onclick: () => { t.hidden = true; action(); } }, actionLabel) : null);
+    t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, actionLabel ? 6000 : 3000);
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("punch-desc").focus(); }
+  });
+  window.addEventListener("focus", () => refresh({ google: false }));
+  const poll = setInterval(async () => {
+    if (!document.querySelector("dialog[open]")) await refresh({ google: false });
+    if (view === "calendar" && !document.querySelector("dialog[open]")) renderLog(); // move the now-line and running block
+  }, 15000);
+
+  const params = new URLSearchParams(location.search);
+  if (params.has("google")) toast("Google connected");
+  if (params.has("google_error")) toast(params.get("google_error"));
+  if (params.has("google") || params.has("google_error")) history.replaceState(null, "", "/");
+
+  resetForm();
+  refresh();
+})();
+</script>
+</body>
+</html>
