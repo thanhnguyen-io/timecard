@@ -1149,8 +1149,10 @@ def main() -> None:
         try:
             import tray as tray_mod  # needs python3-gi and a tray host (GNOME AppIndicator extension, KDE, ...)
             if not tray_mod.available():
-                print("No system tray found; running without a tray icon.")
+                print("No D-Bus session; running without a tray icon.")
                 tray_mod = None
+            elif not tray_mod.host_present():
+                print("No system tray yet; the icon will appear when one starts.")
         except Exception as e:
             print(f"Tray icon unavailable ({e}); running without it.")
             tray_mod = None

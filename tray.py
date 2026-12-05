@@ -70,7 +70,19 @@ WATCHER = "org.kde.StatusNotifierWatcher"
 
 
 def available() -> bool:
-    """True when a session bus and a tray host (StatusNotifierWatcher) are present."""
+    """True when a session bus is present.
+
+    The tray host (StatusNotifierWatcher) is deliberately not required: at login, autostart often runs
+    before GNOME's AppIndicator extension has loaded. Tray.run() registers as soon as a host appears.
+    """
+    try:
+        Gio.bus_get_sync(Gio.BusType.SESSION)
+        return True
+    except Exception:
+        return False
+
+
+def host_present() -> bool:
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         r = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",

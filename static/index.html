@@ -261,6 +261,7 @@ footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wra
           <label class="field half"><span class="label">End</span><input id="f-end" type="time"></label>
           <div class="row">
             <span class="err" id="f-err" role="alert"></span>
+            <button class="btn ghost danger" type="button" id="f-delete" hidden>Delete</button>
             <button class="btn ghost" type="button" id="f-cancel">Cancel</button>
             <button class="btn primary" type="submit" id="f-save">Add entry</button>
           </div>
@@ -558,6 +559,7 @@ footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wra
   // ---------- add / edit form ----------
   function resetForm() {
     editingId = null;
+    $("f-delete").hidden = true;
     $("f-desc").value = "";
     const now = Date.now();
     $("f-date").value = isoDate(now);
@@ -573,12 +575,18 @@ footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wra
     $("f-date").value = isoDate(e.start);
     $("f-start").value = hhmm(e.start); $("f-end").value = hhmm(e.end);
     $("f-save").textContent = "Save changes";
+    $("f-delete").hidden = false;
     $("add-summary").textContent = "Editing entry";
     $("f-err").textContent = "";
     $("add").open = true;
     $("add").scrollIntoView({ block: "nearest", behavior: "smooth" });
     $("f-desc").focus();
   }
+  $("f-delete").addEventListener("click", async () => {
+    const e = entries.find((x) => x.id === editingId);
+    resetForm(); $("add").open = false;
+    if (e) await del(e);
+  });
   $("f-cancel").addEventListener("click", () => { resetForm(); $("add").open = false; });
   $("entry-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
