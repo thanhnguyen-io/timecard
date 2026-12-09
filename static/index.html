@@ -1033,10 +1033,19 @@ footer { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wra
               try { auto = await api("POST", "/api/daily/run"); toast("Daily log written to your sheet"); renderAuto(); }
               catch (e) { toast(e.message); ev.target.disabled = false; }
             } }, "Log now"))),
+      h("div", { class: "gsec" },
+        h("label", { class: "switch" },
+          h("input", { type: "checkbox", id: "a-break", checked: !!s.breakReminder, onchange: (ev) => set({ breakReminder: ev.target.checked }) }),
+          h("span", {}, "Remind me to take a break", h("br"),
+            h("span", { class: "hint" }, "Shows a notification that stays on screen until dismissed after this many minutes of continuous tracking, then again every interval. Switching tasks doesn't count as a break. Stopping the timer for 5 minutes or more does."))),
+        h("div", { class: "inline" },
+          h("span", { class: "hint" }, "Every"),
+          h("input", { type: "number", id: "a-break-min", min: 5, max: 480, step: 5, value: s.breakMinutes, style: "flex:0 1 90px", "aria-label": "Minutes of continuous work before a break reminder", onchange: (ev) => set({ breakMinutes: ev.target.value }) }),
+          h("span", { class: "hint" }, "minutes"))),
       auto.events.length ? h("div", { class: "gsec" },
         h("h3", {}, "Recent activity"),
         auto.events.map((e) => h("p", { class: "hint" }, e.text))) : null,
-      !auto.notifications ? h("p", { class: "hint" }, "Install notify-send (libnotify-bin) to get desktop notifications when tracking starts or stops.") : null,
+      !auto.notifications ? h("p", { class: "hint" }, "Install notify-send (libnotify-bin) to get desktop notifications when tracking starts or stops, and break reminders.") : null,
     ].filter(Boolean));
   }
 

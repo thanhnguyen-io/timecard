@@ -62,6 +62,8 @@ DEFAULT_SETTINGS = {
     "autoDesc": "Deep work",
     "autoWeekdaysOnly": False,
     "dailySheetLog": True,       # write the "Daily" tab once a day at autoEnd
+    "breakReminder": True,       # persistent notification after continuous work
+    "breakMinutes": "45",        # minutes of continuous work before the reminder (repeats every N)
 }
 AUTOSTART_FILE = _xdg_conf / "autostart" / "timecard.desktop"
 
@@ -561,11 +563,14 @@ def boot_time_ms() -> int:
     return 0
 
 
-def notify(title: str, body: str) -> None:
+def notify(title: str, body: str, persistent: bool = False) -> None:
+    """Desktop notification. persistent=True uses critical urgency, which GNOME/KDE keep on
+    screen until dismissed."""
     exe = shutil.which("notify-send")
     if exe:
+        extra = ["-u", "critical", "-t", "0"] if persistent else []
         try:
-            subprocess.Popen([exe, "-a", "Timecard", "-i", str(APP_ICON), title, body],
+            subprocess.Popen([exe, "-a", "Timecard", "-i", str(APP_ICON), *extra, title, body],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
@@ -588,11 +593,13 @@ class AutoTracker:
     TICK = 5            # seconds between checks
     SLEEP_GAP = 30      # wall-clock jump (s) beyond monotonic time that counts as a suspend
     STALE = 120_000     # ms without a heartbeat before a restart counts as "was not running"
+    BREAK_GAP = 300_000  # ms without a timer that counts as a break (resets the work streak)
 
     def __init__(self, app: "App"):
         self.app = app
         self.events: list[dict] = []
         self.daily_retry_at = 0.0
+        self.break_alert = (0, 0)  # (streak start ms, reminders sent for that streak)
         threading.Thread(target=self._run, daemon=True, name="auto").start()
 
     # -- time window helpers (local time)
@@ -696,6 +703,48 @@ class AutoTracker:
             self.app.sync._fail("Daily log", e)
             self.daily_retry_at = time.time() + 600
 
+    def streak_start(self) -> int | None:
+        """Start of the current continuous work stretch: the running timer, extended back through
+        entries that ended less than BREAK_GAP before the next one began (task switches)."""
+        r = self.app.db.get_kv("running")
+        if not r:
+            return None
+        start = r["start"]
+        for e in self.app.db.q("select start_ms, end_ms from entries where end_ms<=? and end_ms>=?"
+                               " order by end_ms desc limit 100", (start, start - DAY_MS)):
+            if start - e["end_ms"] >= self.BREAK_GAP:
+                break
+            start = min(start, e["start_ms"])
+        return start
+
+    def check_break(self, now: int) -> None:
+        s = self._settings()
+        if not s["breakReminder"]:
+            return
+        start = self.streak_start()
+        if start is None:
+            return
+        try:
+            every = max(1, int(s["breakMinutes"])) * 60_000
+        except ValueError:
+            every = 45 * 60_000
+        due = (now - start) // every
+        sent_start, sent = self.break_alert
+        if sent_start != start:
+            # New streak. On a fresh run don't fire for reminders already past, only the latest one.
+            sent = 0
+        if due > sent:
+            self.break_alert = (start, due)
+            mins = (now - start) // 60_000
+            h, m = divmod(mins, 60)
+            took = f"{h} h {m} min" if h else f"{m} min"
+            self._log("break", f"Break reminder: working for {took} without a break")
+            notify("Timecard: time for a break",
+                   f"You've been working for {took} without a break. Step away for a few minutes.",
+                   persistent=True)
+        else:
+            self.break_alert = (start, sent)
+
     def _run(self) -> None:
         time.sleep(1)  # let the server come up first
         try:
@@ -710,6 +759,7 @@ class AutoTracker:
                 if (wall - last_wall) - (mono - last_mono) > self.SLEEP_GAP:
                     self.on_wake(int(last_wall * 1000), int(wall * 1000))
                 self.check_window_end(int(wall * 1000))
+                self.check_break(int(wall * 1000))
                 if wall - last_beat >= 30:
                     self.app.db.set_kv("heartbeat", int(wall * 1000))
                     last_beat = wall
@@ -874,6 +924,8 @@ class App:
             for k in ("autoStart", "autoEnd"):
                 if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s[k]):
                     raise ValueError("Times must look like 08:00.")
+            if not re.fullmatch(r"\d{1,3}", s["breakMinutes"]) or not 5 <= int(s["breakMinutes"]) <= 480:
+                raise ValueError("The break reminder must be between 5 and 480 minutes.")
             if s["autoStart"] >= s["autoEnd"]:
                 raise ValueError("The end time must be later than the start time.")
             db.set_kv("settings", s)

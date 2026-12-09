@@ -58,6 +58,9 @@ On by default. To change it, use the **Auto-tracking & daily log** panel.
   next time it starts.
 - **Start at login:** turn on *Start Timecard in the background when I log in*, or run `python3 timecard.py --autostart on`.
   Automation only works while Timecard is running.
+- **Break reminder:** after 45 minutes of continuous tracking, a notification stays on screen until you
+  dismiss it, and repeats every 45 minutes. Switching tasks doesn't reset the count. Stopping the timer for
+  5 minutes or more (including sleep) does. You can change the interval or turn it off in the panel.
 - **Notifications:** desktop notifications appear when `notify-send` is installed.
 
 Not handled: screen lock without sleep, or being idle at the keyboard. Auto-tracking reacts only to sleep/wake and start/shutdown.
